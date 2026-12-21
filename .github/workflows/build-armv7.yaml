@@ -1,20 +1,34 @@
-name: Build ARMv7
+name: Build ARMv7 (Public Runner)
 on:
   workflow_dispatch:
 jobs:
   armv7:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Install ARMv7 cross-linker
+        run: |
+          sudo dpkg --add-architecture armhf
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6-dev-armhf-cross
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-unknown-linux-gnueabihf
-      - name: Install cross
-        run: cargo install cross --git https://github.com/cross-rs/cross --locked
-      - name: Compile ARMv7 binary
-        run: cross build --release --target armv7-unknown-linux-gnueabihf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: armv7-pumpkin-native-nolto
+      - name: Compile ARMv7 binary (LTO off)
+        env:
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+          CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+          CXX_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-g++
+          CARGO_BUILD_JOBS: "2"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        run: cargo build --release --target armv7-unknown-linux-gnueabihf
       - uses: actions/upload-artifact@v4
         with:
           name: pumpkin-armv7-gnueabihf
