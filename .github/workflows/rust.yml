@@ -11,7 +11,6 @@ jobs:
           submodules: recursive
       - name: Install ARMv7 cross-linker
         run: |
-          sudo dpkg --add-architecture armhf
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6-dev-armhf-cross
       - uses: dtolnay/rust-toolchain@stable
@@ -20,6 +19,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: armv7-pumpkin-native-nolto
+      - name: Patch Cargo.toml to disable LTO
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("Cargo.toml")
+          text = p.read_text()
+          if "[profile.release]" in text:
+              text = text.replace("[profile.release]", "[profile.release]\nlto = false\ncodegen-units = 1", 1)
+          else:
+              text += "\n[profile.release]\nlto = false\ncodegen-units = 1\n"
+          p.write_text(text)
+          EOF
       - name: Compile ARMv7 binary (LTO off)
         env:
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
