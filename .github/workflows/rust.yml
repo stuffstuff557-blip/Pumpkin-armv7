@@ -18,18 +18,60 @@ jobs:
           targets: armv7-unknown-linux-gnueabihf
       - uses: Swatinem/rust-cache@v2
         with:
-          key: armv7-pumpkin-native-nolto
-      - name: Patch Cargo.toml to disable LTO
+          key: armv7-pumpkin-native-nolto-v2
+      - name: Patch Cargo.toml to disable LTO cleanly
         run: |
           python3 - <<'EOF'
+          import re
           from pathlib import Path
+
           p = Path("Cargo.toml")
-          text = p.read_text()
-          if "[profile.release]" in text:
-              text = text.replace("[profile.release]", "[profile.release]\nlto = false\ncodegen-units = 1", 1)
-          else:
-              text += "\n[profile.release]\nlto = false\ncodegen-units = 1\n"
-          p.write_text(text)
+          lines = p.read_text().splitlines()
+          out = []
+          in_release = False
+          saw_lto = False
+          saw_cgu = False
+
+          for line in lines:
+              stripped = line.strip()
+              if stripped.startswith("[") and stripped.endswith("]"):
+                  if in_release:
+                      if not saw_lto:
+                          out.append("lto = false")
+                      if not saw_cgu:
+                          out.append("codegen-units = 1")
+                  in_release = (stripped == "[profile.release]")
+                  out.append(line)
+                  continue
+
+              if in_release:
+                  if re.match(r"^\s*lto\s*=", line):
+                      out.append("lto = false")
+                      saw_lto = True
+                      continue
+                  if re.match(r"^\s*codegen-units\s*=", line):
+                      out.append("codegen-units = 1")
+                      saw_cgu = True
+                      continue
+
+              out.append(line)
+
+          if in_release:
+              if not saw_lto:
+                  out.append("lto = false")
+              if not saw_cgu:
+                  out.append("codegen-units = 1")
+          elif not saw_lto:
+              out.extend(["", "[profile.release]", "lto = false", "codegen-units = 1"])
+
+          p.write_text("\n".join(out) + "\n")
+
+          cfg = Path(".cargo/config.toml")
+          if cfg.exists():
+              cfg_text = cfg.read_text()
+              cfg_text = re.sub(r"(?m)^\s*lto\s*=.*$", "", cfg_text)
+              cfg_text = re.sub(r"-C\s*linker-plugin-lto", "", cfg_text)
+              cfg.write_text(cfg_text)
           EOF
       - name: Compile ARMv7 binary (LTO off)
         env:
