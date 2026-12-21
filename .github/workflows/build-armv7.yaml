@@ -1,35 +1,49 @@
-name: Build ARMv7 (Public Runner)
+name: Build ARMv7 Static (Public Runner)
 on:
   workflow_dispatch:
 jobs:
-  armv7:
+  armv7-static:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Install ARMv7 cross-linker
+
+      - name: Install musl ARMv7 cross-toolchain
         run: |
-          sudo dpkg --add-architecture armhf
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6-dev-armhf-cross
+          sudo apt-get install -y --no-install-recommends \
+            musl-tools \
+            gcc-arm-linux-gnueabihf \
+            g++-arm-linux-gnueabihf \
+            pkg-config
+
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: armv7-unknown-linux-gnueabihf
+          targets: armv7-unknown-linux-musleabihf
+
       - uses: Swatinem/rust-cache@v2
         with:
-          key: armv7-pumpkin-native-nolto
-      - name: Compile ARMv7 binary (LTO off)
+          key: armv7-pumpkin-musl-static-nolto
+
+      - name: Compile static ARMv7 binary (LTO off)
         env:
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
-          CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
-          CXX_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-g++
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: arm-linux-gnueabihf-gcc
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS: "-C target-feature=+crt-static -C link-arg=-static"
+          CC_armv7_unknown_linux_musleabihf: arm-linux-gnueabihf-gcc
+          CXX_armv7_unknown_linux_musleabihf: arm-linux-gnueabihf-g++
           CARGO_BUILD_JOBS: "2"
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
-        run: cargo build --release --target armv7-unknown-linux-gnueabihf
+        run: cargo build --release --target armv7-unknown-linux-musleabihf
+
+      - name: Verify static linking
+        run: |
+          file target/armv7-unknown-linux-musleabihf/release/pumpkin
+          (ldd target/armv7-unknown-linux-musleabihf/release/pumpkin || true)
+
       - uses: actions/upload-artifact@v4
         with:
-          name: pumpkin-armv7-gnueabihf
-          path: target/armv7-unknown-linux-gnueabihf/release/pumpkin
+          name: pumpkin-armv7-musl-static
+          path: target/armv7-unknown-linux-musleabihf/release/pumpkin
