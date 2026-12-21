@@ -1,0 +1,21 @@
+name: Build ARMv7
+on:
+  workflow_dispatch:
+jobs:
+  armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+      - name: Install cross
+        run: cargo install cross --git https://github.com/cross-rs/cross --locked
+      - name: Compile ARMv7 binary
+        run: cross build --release --target armv7-unknown-linux-gnueabihf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pumpkin-armv7-gnueabihf
+          path: target/armv7-unknown-linux-gnueabihf/release/pumpkin
