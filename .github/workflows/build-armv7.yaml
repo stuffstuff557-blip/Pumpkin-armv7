@@ -1,6 +1,11 @@
 name: Build ARMv7 Static (Public Runner)
+
 on:
   workflow_dispatch:
+
+env:
+  TARGET: armv7-unknown-linux-musleabihf
+
 jobs:
   armv7-static:
     runs-on: ubuntu-latest
@@ -10,45 +15,46 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install ARMv7 musl cross-toolchain
+      # pumpkin-data is huge generated code and can exhaust the runner's RAM.
+      - name: Add swap
         run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates pkg-config
-          curl -fSL --retry 3 --retry-delay 2 https://musl.cc/armv7l-linux-musleabihf-cross.tgz -o /tmp/musl-arm.tgz
-          file /tmp/musl-arm.tgz
-          sudo mkdir -p /opt
-          sudo tar -xzf /tmp/musl-arm.tgz -C /opt
-          ls -la /opt/armv7l-linux-musleabihf-cross/bin
-          /opt/armv7l-linux-musleabihf-cross/bin/armv7l-linux-musleabihf-gcc --version | head -n 1
-          echo "/opt/armv7l-linux-musleabihf-cross/bin" >> "$GITHUB_PATH"
+          sudo fallocate -l 8G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build
+          sudo swapon /swapfile-build
+          free -h
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-unknown-linux-musleabihf
 
+      # Zig is the ARM musl C/C++ compiler and linker (replaces the musl.cc download).
+      - name: Install Zig and cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.17.1 cargo-zigbuild==0.25.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
       - uses: Swatinem/rust-cache@v2
         with:
-          key: armv7-pumpkin-musl-cross-v3
+          key: armv7-pumpkin-zig-v1
 
       - name: Compile static ARMv7 binary (LTO off)
         env:
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: armv7l-linux-musleabihf-gcc
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS: "-C target-feature=+crt-static -C link-arg=-static"
-          CC_armv7_unknown_linux_musleabihf: armv7l-linux-musleabihf-gcc
-          CXX_armv7_unknown_linux_musleabihf: armv7l-linux-musleabihf-g++
-          AR_armv7_unknown_linux_musleabihf: armv7l-linux-musleabihf-ar
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS: "-C target-feature=+crt-static"
           CARGO_BUILD_JOBS: "2"
           CARGO_PROFILE_RELEASE_LTO: "false"
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
-        run: cargo build -p pumpkin --release --target armv7-unknown-linux-musleabihf
+        run: cargo zigbuild -p pumpkin --release --locked --target "$TARGET"
 
       - name: Verify static linking
         run: |
-          file target/armv7-unknown-linux-musleabihf/release/pumpkin
-          (ldd target/armv7-unknown-linux-musleabihf/release/pumpkin || true)
+          BIN="target/$TARGET/release/pumpkin"
+          file "$BIN"
+          file "$BIN" | grep -q 'ARM'
+          file "$BIN" | grep -Eq 'statically linked|static-pie linked'
 
       - uses: actions/upload-artifact@v4
         with:
           name: pumpkin-armv7-musl-static
           path: target/armv7-unknown-linux-musleabihf/release/pumpkin
+          if-no-files-found: error
