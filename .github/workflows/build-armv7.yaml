@@ -1,7 +1,19 @@
+name: Build ARMv7 Static (Public Runner)
+on:
+  workflow_dispatch:
+jobs:
+  armv7-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
       - name: Install ARMv7 musl cross-toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates xz-utils pkg-config
+          sudo apt-get install -y --no-install-recommends curl ca-certificates pkg-config
           curl -fsSL https://musl.cc/armv7l-linux-musleabihf-cross.tgz -o /tmp/musl-arm.tgz
           sudo tar -xzf /tmp/musl-arm.tgz -C /opt
           echo "/opt/armv7l-linux-musleabihf-cross/bin" >> "$GITHUB_PATH"
@@ -25,3 +37,8 @@
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
         run: cargo build -p pumpkin --release --target armv7-unknown-linux-musleabihf
+
+      - name: Verify static linking
+        run: |
+          file target/armv7-unknown-linux-musleabihf/release/pumpkin
+          (ldd target/armv7-unknown-linux-musleabihf/release/pumpkin || true)
