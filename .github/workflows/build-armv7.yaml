@@ -12,10 +12,15 @@ jobs:
 
       - name: Install ARMv7 musl cross-toolchain
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends curl ca-certificates pkg-config
-          curl -fsSL https://musl.cc/armv7l-linux-musleabihf-cross.tgz -o /tmp/musl-arm.tgz
+          curl -fSL --retry 3 --retry-delay 2 https://musl.cc/armv7l-linux-musleabihf-cross.tgz -o /tmp/musl-arm.tgz
+          file /tmp/musl-arm.tgz
+          sudo mkdir -p /opt
           sudo tar -xzf /tmp/musl-arm.tgz -C /opt
+          ls -la /opt/armv7l-linux-musleabihf-cross/bin
+          /opt/armv7l-linux-musleabihf-cross/bin/armv7l-linux-musleabihf-gcc --version | head -n 1
           echo "/opt/armv7l-linux-musleabihf-cross/bin" >> "$GITHUB_PATH"
 
       - uses: dtolnay/rust-toolchain@stable
@@ -24,7 +29,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: armv7-pumpkin-musl-cross-v2
+          key: armv7-pumpkin-musl-cross-v3
 
       - name: Compile static ARMv7 binary (LTO off)
         env:
@@ -42,3 +47,8 @@ jobs:
         run: |
           file target/armv7-unknown-linux-musleabihf/release/pumpkin
           (ldd target/armv7-unknown-linux-musleabihf/release/pumpkin || true)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pumpkin-armv7-musl-static
+          path: target/armv7-unknown-linux-musleabihf/release/pumpkin
